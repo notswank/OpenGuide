@@ -2,13 +2,19 @@
 
 OpenGuide is a lightweight, local-first, open-source guide creation tool for Chrome and Microsoft Edge. It is written with plain HTML, CSS and JavaScript and has no server, account, dependencies, or paid service.
 
+## Features
+
+- Record browser clicks as guide steps and capture screenshots.
+- Edit instructions and notes, reorder steps, add click markers, replace screenshots, and redact sensitive areas.
+- Export a self-contained HTML guide, print or save as PDF, or back up work as JSON.
+    
 ## Update an existing installation
 
 Extract the new ZIP into the same folder as your existing extension, replacing the files. Open your extensions page and click **Reload** on OpenGuide. Do not remove the extension if you want to preserve local guides. Review the expanded website access permission when prompted, and reload your work tab before testing.
 
 ## Install
 
-1. Extract the ZIP file to a permanent folder.
+1. On this repository page, choose **Code > Download ZIP**, then extract the ZIP to a permanent folder.
 2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`.
 3. Enable **Developer mode**, then select **Load unpacked**.
 4. Select the extracted **OpenGuide** folder (the folder containing manifest.json).
