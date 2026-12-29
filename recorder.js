@@ -1,7 +1,7 @@
 (() => {
   'use strict';
-  if(globalThis.__openGuideV030)return;
-  globalThis.__openGuideV030=true;
+  if(globalThis.__openGuideV040)return;
+  globalThis.__openGuideV040=true;
   let active=false,session=null,includeText=false,generation=0, lastPointer=0;
   const dirty=new Set(); let lastChange=new WeakMap();
   function setState(v){
@@ -62,7 +62,7 @@
     let x=ev.clientX,y=ev.clientY,w=window;
     try{
       while(w!==w.top){const f=w.frameElement;if(!f)return null;const r=f.getBoundingClientRect();x=r.left+f.clientLeft+x;y=r.top+f.clientTop+y;w=w.parent}
-      return {x:100*x/w.innerWidth,y:100*y/w.innerHeight};
+      return {x:100*x/w.innerWidth,y:100*y/w.innerHeight,viewportWidth:w.innerWidth,viewportHeight:w.innerHeight};
     }catch{return null} // Cross-origin frame: screenshot still captured, marker omitted.
   }
   function send(text,mark){

@@ -32,11 +32,13 @@ function frame(m){
   if(!stream||session!==m.session||!video.videoWidth||video.readyState<2)throw Error('Tab screenshot stream is not ready.');
   const scale=Math.min(1,1920/video.videoWidth);
   canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
-  const ctx=canvas.getContext('2d',{alpha:false});ctx.drawImage(video,0,0,canvas.width,canvas.height);
-  const image=canvas.toDataURL('image/jpeg',0.85);
+  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  let trimmed=null;try{trimmed=OpenGuideCrop.canvasCrop(canvas,()=>document.createElement('canvas'))}catch(e){console.warn('Black-border crop skipped:',e)}
+  const image=(trimmed?.canvas||canvas).toDataURL('image/jpeg',0.85);
+  const crop=trimmed?.rect||null;
   // Never persist recordings or a frame buffer. Only return this requested still image.
   canvas.width=canvas.height=1;
-  return {image};
+  return {image,crop};
 }
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(m.target!=='capture')return false;

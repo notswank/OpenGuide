@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id), ext=!!globalThis.chrome?.storage?.local;
 const uid=()=>crypto.randomUUID(), prefix='guide:';
 let guides=[], current=null, recording=null, timer, preview=false, search='', saveQueue=Promise.resolve();
+const collapsedSteps=new Set(),collapsedImages=new Set();
+let dragState=null;
 const validImage=v=>typeof v==='string' && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(v);
 const validMarker=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y) ? {x:Math.max(0,Math.min(100,v.x)),y:Math.max(0,Math.min(100,v.y))}:null;
 const blankStep=()=>({id:uid(),text:'',note:'',image:'',marker:null});
@@ -55,41 +57,92 @@ function textArea(cls,value,placeholder,fn){
 }
 function size(t){t.style.height='auto';t.style.height=Math.max(t.scrollHeight+2,35)+'px'}
 async function change(fn){if(!current||readonly())return;fn();renderSteps();renderList();await persist().catch(()=>{})}
+function refreshTools(){
+  const steps=current?.steps||[],images=steps.filter(s=>validImage(s.image));
+  $('collapseAll').textContent=steps.length&&steps.every(s=>collapsedSteps.has(s.id))?'Expand all':'Collapse all';
+  $('hideImages').textContent=images.length&&images.every(s=>collapsedImages.has(s.id))?'Show screenshots':'Hide screenshots';
+  $('collapseAll').disabled=!steps.length;$('hideImages').disabled=!images.length;$('trimAll').disabled=!images.length||readonly();
+}
+function toggle(set,id){set.has(id)?set.delete(id):set.add(id);renderSteps()}
+function clearDrag(){dragState=null;document.querySelectorAll('.step.dragging,.step.drop-before,.step.drop-after').forEach(c=>c.classList.remove('dragging','drop-before','drop-after'))}
+function moveStep(fromId,toId,after=false){
+  if(!current||readonly()||preview||fromId===toId)return;
+  const from=current.steps.findIndex(s=>s.id===fromId),to=current.steps.findIndex(s=>s.id===toId);if(from<0||to<0)return;
+  const insert=to+(after?1:0)-(from<to+(after?1:0)?1:0);if(insert===from)return;
+  change(()=>{const [step]=current.steps.splice(from,1);current.steps.splice(insert,0,step)}).then(()=>document.querySelector('[data-step-id="'+CSS.escape(fromId)+'"] .drag-handle')?.focus());
+}
+function bindDrag(card,handle,s,i){
+  handle.draggable=!readonly()&&!preview;
+  handle.addEventListener('dragstart',e=>{
+    if(readonly()||preview){e.preventDefault();return}
+    dragState={guideId:current.id,stepId:s.id};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',s.id);
+    card.classList.add('dragging');
+  });
+  handle.addEventListener('dragend',clearDrag);
+  handle.onkeydown=e=>{if(!['ArrowUp','ArrowDown'].includes(e.key)||readonly()||preview)return;e.preventDefault();const from=current.steps.findIndex(x=>x.id===s.id),to=from+(e.key==='ArrowUp'?-1:1);if(to>=0&&to<current.steps.length)moveStep(s.id,current.steps[to].id,e.key==='ArrowDown')};
+  function side(e){const r=card.getBoundingClientRect();return e.clientY>r.top+r.height/2?'after':'before'}
+  card.addEventListener('dragover',e=>{if(!dragState||dragState.guideId!==current?.id||readonly()||preview||dragState.stepId===s.id)return;e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.step.drop-before,.step.drop-after').forEach(c=>c.classList.remove('drop-before','drop-after'));card.classList.add('drop-'+side(e))});
+  card.addEventListener('dragleave',e=>{if(!card.contains(e.relatedTarget))card.classList.remove('drop-before','drop-after')});
+  card.addEventListener('drop',e=>{if(!dragState||dragState.guideId!==current?.id||readonly()||preview)return;e.preventDefault();const from=dragState.stepId,after=side(e)==='after';clearDrag();moveStep(from,s.id,after)});
+}
 function renderSteps(){
-  const root=$('steps');root.replaceChildren();$('stepCount').textContent=current.steps.length+' step'+(current.steps.length===1?'':'s');
+  const root=$('steps');root.replaceChildren();$('stepCount').textContent=current.steps.length+' step'+(current.steps.length===1?'':'s');refreshTools();
   current.steps.forEach((s,i)=>{
-    const card=document.createElement('article');card.className='step';
+    const card=document.createElement('article');card.className='step';card.dataset.stepId=s.id;
     const head=document.createElement('div');head.className='step-head';
-    const n=document.createElement('span');n.className='num';n.textContent=i+1;head.append(n);
+    const n=document.createElement('span');n.className='num';n.textContent=i+1;
+    const drag=button('⠿','Drag to reorder step '+(i+1)+'; use arrow keys when focused',()=>{},readonly(),'mini drag-handle edit-only');head.append(drag,n);bindDrag(card,drag,s,i);
     const input=textArea('step-text',s.text,'Describe this step…',v=>s.text=v);head.append(input);
     const a=document.createElement('div');a.className='step-actions';
-    a.append(button('↑','Move step up',()=>change(()=>{[current.steps[i-1],current.steps[i]]=[current.steps[i],current.steps[i-1]]}),i===0||readonly()),
-      button('↓','Move step down',()=>change(()=>{[current.steps[i+1],current.steps[i]]=[current.steps[i],current.steps[i+1]]}),i===current.steps.length-1||readonly()),
-      button('⧉','Duplicate step',()=>change(()=>current.steps.splice(i+1,0,{...structuredClone(s),id:uid()})),readonly()),
+    const isCollapsed=!preview&&collapsedSteps.has(s.id);
+    const collapse=button(isCollapsed?'▸':'▾',(isCollapsed?'Expand':'Collapse')+' step '+(i+1),()=>toggle(collapsedSteps,s.id),false,'mini collapse-step');collapse.setAttribute('aria-expanded',String(!isCollapsed));collapse.setAttribute('aria-controls','step-content-'+s.id);
+    a.append(collapse,button('⧉','Duplicate step',()=>change(()=>current.steps.splice(i+1,0,{...structuredClone(s),id:uid()})),readonly()),
       button('×','Delete step',()=>{if(confirm('Delete this step?'))change(()=>current.steps.splice(i,1))},readonly()));
-    head.append(a);card.append(head);
-    const content=document.createElement('div');content.className='step-content';
+    head.append(a);card.append(head);card.classList.toggle('collapsed',isCollapsed);
+    const content=document.createElement('div');content.className='step-content';content.id='step-content-'+s.id;content.hidden=isCollapsed;
     const note=textArea('step-note',s.note,'Optional note or warning…',v=>s.note=v);content.append(note);
     const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/webp,image/gif';file.hidden=true;file.onchange=()=>loadImage(file.files[0],s);
     if(validImage(s.image)){
+      const hiddenImage=!preview&&collapsedImages.has(s.id);
+      const imageToggle=button(hiddenImage?'▸ Show screenshot':'▾ Hide screenshot',hiddenImage?'Show screenshot':'Hide screenshot',()=>toggle(collapsedImages,s.id),false,'button screenshot-toggle edit-only');imageToggle.setAttribute('aria-expanded',String(!hiddenImage));imageToggle.setAttribute('aria-controls','screenshot-panel-'+s.id);content.append(imageToggle);
+      const panel=document.createElement('div');panel.className='screenshot-panel';panel.id='screenshot-panel-'+s.id;panel.hidden=hiddenImage;
       const shot=document.createElement('div');shot.className='screenshot';
       const img=document.createElement('img');img.src=s.image;img.alt='Screenshot for step '+(i+1);shot.append(img);
       if(validMarker(s.marker)){const m=document.createElement('span');m.className='marker';m.style.left=s.marker.x+'%';m.style.top=s.marker.y+'%';shot.append(m)}
-      content.append(shot);
+      panel.append(shot);
       const actions=document.createElement('div');actions.className='image-actions';
       actions.append(button('Annotate / redact','Annotate or redact screenshot',()=>annotate(s),readonly(),'button'),
+        button('Trim black borders','Trim black borders on screenshot',()=>trimBorders([s]),readonly(),'button'),
         button('Replace','Replace screenshot',()=>file.click(),readonly(),'button'),
         button('Remove','Remove screenshot',()=>change(()=>{s.image='';s.marker=null}),readonly(),'button'));
-      content.append(actions);
+      panel.append(actions);content.append(panel);
     } else{
       const u=button('+ Upload or paste screenshot','Add screenshot',()=>file.click(),readonly(),'upload-zone');
-      u.addEventListener('dragover',e=>e.preventDefault());u.addEventListener('drop',e=>{e.preventDefault();if(!readonly())loadImage(e.dataTransfer.files[0],s)});
+      u.addEventListener('dragover',e=>{if(!dragState)e.preventDefault()});u.addEventListener('drop',e=>{if(dragState)return;e.preventDefault();if(!readonly())loadImage(e.dataTransfer.files[0],s)});
       u.addEventListener('paste',e=>{const f=[...e.clipboardData.files][0];if(f){e.preventDefault();e.stopPropagation();loadImage(f,s)}});
       content.append(u);
     }
-    content.append(file);card.append(content);root.append(card);size(input);size(note);
+    content.append(file);card.append(content);root.append(card);size(input);if(!isCollapsed)size(note);
   });
 }
+async function trimBorders(steps){
+  if(!current||readonly()||preview)return;const guide=current;let count=0,results=[];
+  status('Checking black borders…');
+  for(const s of steps){if(!validImage(s.image))continue;const before=s.image;
+    try{const im=new Image();im.src=before;await im.decode();if(im.naturalWidth*im.naturalHeight>25000000)continue;
+      const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d',{willReadFrequently:true}).drawImage(im,0,0);
+      const trimmed=OpenGuideCrop.canvasCrop(c,()=>document.createElement('canvas'));if(!trimmed)continue;
+      const mime=before.startsWith('data:image/jpeg;')?'image/jpeg':'image/png';results.push({s,before,image:trimmed.canvas.toDataURL(mime,.92),marker:OpenGuideCrop.remapMarker(s.marker,trimmed.rect)});
+    }catch(e){console.warn('OpenGuide crop:',e)}
+  }
+  if(current!==guide||readonly())return;
+  if(!results.length){status('No black padding found');return}
+  await change(()=>{for(const r of results){if(guide.steps.includes(r.s)&&r.s.image===r.before){r.s.image=r.image;r.s.marker=r.marker;count++}}});
+  status(count?'Trimmed '+count+' screenshot'+(count===1?'':'s')+' · saved locally':'No black padding found');
+}
+$('collapseAll').onclick=()=>{if(!current)return;const expand=current.steps.every(s=>collapsedSteps.has(s.id));for(const s of current.steps)expand?collapsedSteps.delete(s.id):collapsedSteps.add(s.id);renderSteps()};
+$('hideImages').onclick=()=>{if(!current)return;const shots=current.steps.filter(s=>validImage(s.image)),show=shots.every(s=>collapsedImages.has(s.id));for(const s of shots)show?collapsedImages.delete(s.id):collapsedImages.add(s.id);renderSteps()};
+$('trimAll').onclick=()=>trimBorders(current?.steps||[]);
 function fileData(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
 async function loadImage(f,s){
   if(!f||readonly())return;

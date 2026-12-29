@@ -1,4 +1,5 @@
 'use strict';
+if(typeof importScripts==='function')importScripts('crop.js');
 const key=id=>'guide:'+id, uid=()=>crypto.randomUUID();
 const get=async k=>(await chrome.storage.local.get(k))[k];
 let queue=Promise.resolve(), lastCapture=0;
@@ -62,7 +63,7 @@ async function flushFields(rec){
 
 async function snapshot(rec){
   if(rec.mode==='stream'){
-    try{return {image:(await captureCall({type:'frame',session:rec.guideId})).image,warning:''}}
+    try{const r=await captureCall({type:'frame',session:rec.guideId});return {image:r.image,crop:r.crop,kind:'stream',warning:''}}
     catch(e){rec.mode='snapshot';rec.captureWarning='Live screenshot stream stopped: '+String(e.message||e);await stopStream()}
   }
   const before=await chrome.tabs.query({active:true,windowId:rec.windowId});
@@ -73,17 +74,19 @@ async function snapshot(rec){
     const active=await chrome.tabs.query({active:true,windowId:rec.windowId});
     if(active[0]?.id!==rec.tabId)return {image:'',warning:'Recorded tab was not active.'};
     lastCapture=Date.now();
-    const image=await chrome.tabs.captureVisibleTab(rec.windowId,{format:'jpeg',quality:85});
+    let image=await chrome.tabs.captureVisibleTab(rec.windowId,{format:'jpeg',quality:85}),crop=null;
+    try{if(globalThis.OpenGuideCrop&&typeof OffscreenCanvas!=='undefined'){const trimmed=await OpenGuideCrop.cropDataUrl(image);if(trimmed){image=trimmed.image;crop=trimmed.crop}}}catch(e){console.warn('Black-border crop skipped:',e)}
     const after=await chrome.tabs.query({active:true,windowId:rec.windowId});
-    return after[0]?.id===rec.tabId?{image,warning:rec.captureWarning||''}:{image:'',warning:'Recorded tab changed during capture.'};
+    return after[0]?.id===rec.tabId?{image,crop,kind:'fallback',warning:rec.captureWarning||''}:{image:'',warning:'Recorded tab changed during capture.'};
   }catch(e){return {image:'',warning:'Screenshot failed: '+String(e.message||e)}}
 }
 function safeMarker(m){return m&&Number.isFinite(m.x)&&Number.isFinite(m.y)?{x:Math.min(100,Math.max(0,m.x)),y:Math.min(100,Math.max(0,m.y))}:null}
 async function append(rec,m,sender,earlyFrame){
   const g=await get(key(rec.guideId));if(!g)throw Error('Guide not found.');
   const frame=earlyFrame?await earlyFrame:null;
-  const {image,warning}=frame?.image?{image:frame.image,warning:''}:await snapshot(rec);
-  g.steps.push({id:uid(),text:String(m.text||'Describe this step').slice(0,800),image,marker:image?safeMarker(m.marker):null,note:''});
+  const {image,crop,kind,warning}=frame?.image?{image:frame.image,crop:frame.crop,kind:'stream',warning:''}:await snapshot(rec);
+  const adjusted=crop&&globalThis.OpenGuideCrop?OpenGuideCrop.markerForCapture(m.marker,crop,kind):m.marker;
+  g.steps.push({id:uid(),text:String(m.text||'Describe this step').slice(0,800),image,marker:image?safeMarker(adjusted):null,note:''});
   g.updated=Date.now();rec.lastError=warning;rec.lastStepAt=Date.now();
   await chrome.storage.local.set({[key(g.id)]:g,recording:rec});
   await chrome.action.setBadgeText({text:String(g.steps.length).slice(-4)});
