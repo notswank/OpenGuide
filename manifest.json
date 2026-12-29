@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "OpenGuide",
+  "version": "0.1.0",
+  "description": "Record browser steps and create illustrated, editable how-to guides locally.",
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html", "default_title": "OpenGuide"},
+  "icons": {"16": "icon16.png", "48": "icon48.png", "128": "icon128.png"}
+}

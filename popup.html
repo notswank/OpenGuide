@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="popup.css"><title>OpenGuide</title></head><body>
+<header><img src="icon48.png" alt=""><div><strong>OpenGuide</strong><small>Browser guide recorder</small></div></header>
+<main><div id="idle"><label for="title">Guide name</label><input id="title" placeholder="New how-to guide"><button class="primary" id="start">● Start recording</button><p>Records clicks and screenshots in this tab. Avoid opening sensitive information while recording.</p></div>
+<div id="active" hidden><div class="status" id="status"></div><p id="count"></p><button id="manual">Capture screenshot</button><button id="pause">Pause</button><button class="primary" id="stop">Stop & edit guide</button></div>
+<button id="open">Open guide library</button><p class="error" id="error" role="alert"></p></main><script src="popup.js"></script></body></html>
