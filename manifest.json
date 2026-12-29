@@ -1,10 +1,13 @@
 {
   "manifest_version": 3,
   "name": "OpenGuide",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Record browser steps and create illustrated, editable how-to guides locally.",
-  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "tabCapture", "offscreen"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "background": {"service_worker": "background.js"},
   "action": {"default_popup": "popup.html", "default_title": "OpenGuide"},
+  "content_scripts": [{"matches":["http://*/*","https://*/*"],"js":["recorder.js"],"all_frames":true,"match_about_blank":true,"run_at":"document_start"}],
   "icons": {"16": "icon16.png", "48": "icon48.png", "128": "icon128.png"}
 }

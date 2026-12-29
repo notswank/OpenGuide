@@ -14,10 +14,13 @@ const storage={
 };
 function readonly(){return !!recording && current?.id===recording.guideId}
 function persist(g=current){
-  if(!g||readonly())return Promise.resolve();
+  if(!g||recording?.guideId===g.id)return Promise.resolve();
   g.updated=Date.now();
   const snapshot=structuredClone(g);status('Saving…');
-  saveQueue=saveQueue.catch(()=>{}).then(()=>storage.set(prefix+snapshot.id,snapshot)).then(()=>status('Saved locally'),e=>{status('Save failed'); alert('Unable to save: '+e.message+'. Export a backup before leaving.');throw e});
+  saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+    if(ext){const r=(await chrome.storage.local.get('recording')).recording;if(r?.guideId===snapshot.id)return}
+    await storage.set(prefix+snapshot.id,snapshot)
+  }).then(()=>status('Saved locally'),e=>{status('Save failed'); alert('Unable to save: '+e.message+'. Export a backup before leaving.');throw e});
   return saveQueue;
 }
 function schedule(){clearTimeout(timer);status('Saving…');timer=setTimeout(()=>{persist().catch(()=>{})},180)}
@@ -81,7 +84,7 @@ function renderSteps(){
     } else{
       const u=button('+ Upload or paste screenshot','Add screenshot',()=>file.click(),readonly(),'upload-zone');
       u.addEventListener('dragover',e=>e.preventDefault());u.addEventListener('drop',e=>{e.preventDefault();if(!readonly())loadImage(e.dataTransfer.files[0],s)});
-      u.addEventListener('paste',e=>{const f=[...e.clipboardData.files][0];if(f){e.preventDefault();loadImage(f,s)}});
+      u.addEventListener('paste',e=>{const f=[...e.clipboardData.files][0];if(f){e.preventDefault();e.stopPropagation();loadImage(f,s)}});
       content.append(u);
     }
     content.append(file);card.append(content);root.append(card);size(input);size(note);
@@ -91,6 +94,7 @@ function fileData(f){return new Promise((res,rej)=>{const r=new FileReader();r.o
 async function loadImage(f,s){
   if(!f||readonly())return;
   try{const data=await fileData(f);if(!validImage(data))throw Error('Choose a PNG, JPEG, WebP or GIF image.');
+    if(!current?.steps.includes(s)||readonly())return;
     await change(()=>{s.image=data;s.marker=null});
   }catch(e){alert(e.message)}
 }
@@ -104,12 +108,17 @@ async function init(){
   current=guides.find(g=>g.id===decodeURIComponent(location.hash.slice(1)))||[...guides].sort((a,b)=>b.updated-a.updated)[0]||null;render();
   if(ext)chrome.storage.onChanged.addListener((changes,area)=>{
     if(area!=='local')return;
-    if(changes.recording) {recording=changes.recording.newValue||null;render()}
+    const previous=recording;
+    if(changes.recording)recording=changes.recording.newValue||null;
+    let renderCurrent=previous?.guideId!==recording?.guideId&&[previous?.guideId,recording?.guideId].includes(current?.id);
     for(const [k,v] of Object.entries(changes)){
       if(!k.startsWith(prefix)||!v.newValue)continue;
       const g=v.newValue;const i=guides.findIndex(x=>x.id===g.id);
-      if(i<0){guides.push(g);renderList()}else if(recording?.guideId===g.id){guides[i]=g;if(current?.id===g.id){current=g;render()}else renderList()}
+      if(i<0){guides.push(g);renderList()}
+      // Handle the last recorder write even when this batch also removes recording.
+      else if(recording?.guideId===g.id||previous?.guideId===g.id){guides[i]=g;if(current?.id===g.id){current=g;renderCurrent=true}else renderList()}
     }
+    if(renderCurrent)render();
   });
 }
 $('title').oninput=()=>{current.title=$('title').value;$('crumbTitle').textContent=current.title||'Untitled guide';renderList();schedule()};
@@ -169,5 +178,6 @@ $('applyAnnotation').onclick=async()=>{
   step.marker=marker;ann=null;$('modal').hidden=true;renderSteps();await persist().catch(()=>{});
 };
 document.addEventListener('paste',e=>{if(!current||readonly()||preview||!$('modal').hidden)return;const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(f){const card=e.target.closest?.('.step');const i=card?[...$('steps').children].indexOf(card):current.steps.length-1;const s=current.steps[i];if(s){e.preventDefault();loadImage(f,s)}}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&current&&!readonly())flush().catch(()=>{})});
 window.addEventListener('beforeunload',()=>{if(timer&&current&&!readonly())persist().catch(()=>{})});
 init().catch(e=>{status('Unable to load');alert(e.message)});
